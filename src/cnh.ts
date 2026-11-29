@@ -223,7 +223,7 @@ export async function loadCnhBook(): Promise<CnhBook> {
     bucket.count += 1
     bucket.issued += amount
     bucket.outstanding += stillOut
-    if (key) bucket.byTenor[key] += amount
+    if (key) bucket.byTenor[key] += stillOut
     byYear.set(year, bucket)
 
     if (key) {

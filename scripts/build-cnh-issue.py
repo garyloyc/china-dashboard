@@ -137,12 +137,85 @@ while (cursor.year, cursor.month) <= (end_year, end_month):
     next_year = cursor.year + 1 if cursor.month == 12 else cursor.year
     cursor = date(next_year, next_month, 1)
 
+def coupon_value(value):
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def coupon_band(coupon):
+    if coupon == 0:
+        return "zero"
+    if coupon <= 2:
+        return "to2"
+    if coupon <= 3:
+        return "to3"
+    if coupon <= 4:
+        return "to4"
+    if coupon <= 6:
+        return "to6"
+    return "above6"
+
+
+def coupon_years(kept):
+    bands = ("zero", "to2", "to3", "to4", "to6", "above6")
+    result = []
+    for year in range(2022, 2027):
+        rows = []
+        for row in kept:
+            year_of_row = row["priced"].year if row["priced"] else row["fileYear"]
+            if year_of_row != year:
+                continue
+            coupon = coupon_value(row["coupon"])
+            if coupon is None:
+                continue
+            rows.append((coupon, row["amount"]))
+        issued = sum(amount for _, amount in rows)
+        paying = [(coupon, amount) for coupon, amount in rows if coupon > 0]
+        paying_issued = sum(amount for _, amount in paying)
+        band_issued = {band: 0.0 for band in bands}
+        for coupon, amount in rows:
+            band_issued[coupon_band(coupon)] += amount
+        result.append(
+            {
+                "year": year,
+                "min": min((coupon for coupon, _ in rows), default=0),
+                "max": max((coupon for coupon, _ in rows), default=0),
+                "weighted": round(sum(coupon * amount for coupon, amount in rows) / issued, 4) if issued else 0,
+                "weightedExZero": round(sum(coupon * amount for coupon, amount in paying) / paying_issued, 4) if paying_issued else 0,
+                "bands": {band: round(amount) for band, amount in band_issued.items()},
+            }
+        )
+    return result
+
+
+def top_issuers(kept, limit=12):
+    totals = defaultdict(lambda: {"issues": 0, "issued": 0.0, "years": defaultdict(float)})
+    for row in kept:
+        name = row["issuer"] or "Unknown issuer"
+        year = row["priced"].year if row["priced"] else row["fileYear"]
+        bucket = totals[name]
+        bucket["issues"] += 1
+        bucket["issued"] += row["amount"]
+        bucket["years"][year] += row["amount"]
+    ranked = sorted(totals.items(), key=lambda item: item[1]["issued"], reverse=True)[:limit]
+    return [
+        {
+            "name": name,
+            "issues": bucket["issues"],
+            "issued": round(bucket["issued"]),
+            "years": {str(year): round(bucket["years"].get(year, 0)) for year in range(2022, 2027)},
+        }
+        for name, bucket in ranked
+    ]
+
+
 snapshot = {
     "asOf": datetime.now().astimezone().isoformat(timespec="seconds"),
     "source": "Bloomberg CNY new-issue files supplied for 2022-2026",
     "unit": "CNY",
     "years": years,
     "months": months,
+    "coupons": coupon_years(kept),
+    "issuers": top_issuers(kept),
 }
 
 OUT.write_text(json.dumps(snapshot), encoding="utf-8")

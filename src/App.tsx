@@ -184,10 +184,10 @@ export default function App() {
       <section className="panel">
         <div className="panel-head">
           <div>
-            <p>Original tenor</p>
-            <h2>Amount issued, by year</h2>
+            <p>Bonds still outstanding · matured issues excluded</p>
+            <h2>Outstanding amount, by issue year</h2>
           </div>
-          <p className="unit">{CMU_IS_SAVED ? 'CMU saved copy' : 'CMU live link'} · original issue size, RMB billion</p>
+          <p className="unit">{CMU_IS_SAVED ? 'CMU saved copy' : 'CMU live link'} · RMB billion</p>
         </div>
         {book ? (
           <YearChart years={book.years} selected={activeYear?.year ?? null} onSelect={setSelectedYear} />
@@ -202,10 +202,11 @@ export default function App() {
             </li>
           ))}
         </ul>
+        <p className="unit">Matured issues are excluded. Each bar is the amount still outstanding from that issue year.</p>
         {activeYear && (
           <p className="year-readout">
-            {activeYear.year}: {activeYear.count.toLocaleString('en-US')} issues, RMB {billion(activeYear.issued)} bn
-            issued, RMB {billion(activeYear.outstanding)} bn still outstanding.
+            {activeYear.year}: {activeYear.count.toLocaleString('en-US')} issues still outstanding, RMB{' '}
+            {billion(activeYear.outstanding)} bn.
           </p>
         )}
       </section>
@@ -395,7 +396,7 @@ function YearChart({
   const width = 920
   const height = 320
   const pad = { top: 22, right: 8, bottom: 32, left: 64 }
-  const max = Math.max(...years.map((year) => year.issued), 1)
+  const max = Math.max(...years.map((year) => year.outstanding), 1)
   const innerW = width - pad.left - pad.right
   const innerH = height - pad.top - pad.bottom
   const gap = 8
@@ -404,7 +405,7 @@ function YearChart({
   const ticks = [0, 0.5, 1].map((share) => max * share)
 
   return (
-    <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="CNY issuance by year and original tenor">
+    <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Outstanding CNY amount by issue year, matured issues excluded">
       {ticks.map((tick) => {
         const y = pad.top + innerH - (tick / max) * innerH
         return (

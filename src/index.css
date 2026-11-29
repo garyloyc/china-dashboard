@@ -205,7 +205,14 @@ button:disabled { opacity: 0.55; cursor: progress; }
   text-transform: none;
 }
 
-.issue-scroll { overflow-x: auto; }
+.issuer-name { display: block; }
+.issuer-bar {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  background: var(--brass);
+  max-width: 220px;
+}
 .issue-scroll tr { cursor: pointer; }
 .issue-scroll tr.is-selected th,
 .issue-scroll tr.is-selected td { background: rgba(198, 161, 90, 0.14); }
