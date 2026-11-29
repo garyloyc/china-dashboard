@@ -205,66 +205,6 @@ button:disabled { opacity: 0.55; cursor: progress; }
   text-transform: none;
 }
 
-.issuer-controls {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 16px 0 12px;
-}
-
-.issuer-controls label {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.issuer-controls select,
-.issuer-controls input {
-  min-width: 170px;
-  border: 1px solid var(--brass);
-  background: var(--bg);
-  color: var(--ink);
-  padding: 7px 10px;
-  font: inherit;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.issuer-controls input::placeholder { color: var(--muted); }
-.issue-scroll { overflow-x: auto; margin-top: 10px; }
-.issuer-tenor-table { min-width: 1440px; }
-.issuer-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-}
-.issuer-pagination p { margin: 0; }
-.issuer-pagination div { display: flex; align-items: center; gap: 10px; }
-.issuer-pagination span { color: var(--muted); font-size: 13px; }
-.issuer-pagination button { padding: 5px 10px; }
-
-.coupon-average-section {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-.coupon-average-table { min-width: 880px; }
-.coupon-average-short path,
-.coupon-average-long path { fill: none; stroke-width: 2.5; }
-.coupon-average-short path { stroke: var(--brass); }
-.coupon-average-long path { stroke: #7dba6a; }
-.coupon-average-short circle { fill: var(--brass); }
-.coupon-average-long circle { fill: #7dba6a; }
-.coupon-average-legend .coupon-short-swatch { background: var(--brass); }
-.coupon-average-legend .coupon-long-swatch { background: #7dba6a; }
-
 .issuer-name { display: block; }
 .issuer-bar {
   display: block;

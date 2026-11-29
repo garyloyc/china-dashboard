@@ -1,15 +1,13 @@
 """Turn the 2022-2026 Bloomberg CNH workbooks into public/cnh-issuance.json."""
 
 import json
-import os
-from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
 import openpyxl
 
-SOURCE = Path(os.environ.get("CNH_ISSUE_DATA_DIR", r"C:\Users\ycgar\Desktop\GL\cursor_data"))
+SOURCE = Path(r"C:\Users\ycgar\Desktop\GL\cursor_data")
 OUT = Path(__file__).resolve().parents[1] / "public" / "cnh-issuance.json"
 TENOR_KEYS = ("y1", "y3", "y5", "y7", "y10", "y15", "y15p", "perp")
 
@@ -31,36 +29,23 @@ def parse_date(value):
     return None
 
 
-def add_years(value, years):
-    target_year = value.year + years
-    target_day = min(value.day, monthrange(target_year, value.month)[1])
-    return date(target_year, value.month, target_day)
-
-
 def tenor_key(priced, maturity):
     if maturity is None:
         return "perp"
-    if maturity <= add_years(priced, 1):
+    years = (maturity - priced).days / 365.25
+    if years <= 1:
         return "y1"
-    if maturity <= add_years(priced, 3):
+    if years <= 3:
         return "y3"
-    if maturity <= add_years(priced, 5):
+    if years <= 5:
         return "y5"
-    if maturity <= add_years(priced, 7):
+    if years <= 7:
         return "y7"
-    if maturity <= add_years(priced, 10):
+    if years <= 10:
         return "y10"
-    if maturity <= add_years(priced, 15):
+    if years <= 15:
         return "y15"
     return "y15p"
-
-
-def shorter_than(priced, maturity, years):
-    return maturity is not None and maturity < add_years(priced, years)
-
-
-def longer_than(priced, maturity, years):
-    return maturity is not None and maturity > add_years(priced, years)
 
 
 def empty_tenors():
@@ -175,9 +160,6 @@ def coupon_years(kept):
     result = []
     for year in range(2022, 2027):
         rows = []
-        shorter_than_5y = []
-        longer_than_10y = []
-        excluded_over_15 = 0
         for row in kept:
             year_of_row = row["priced"].year if row["priced"] else row["fileYear"]
             if year_of_row != year:
@@ -185,36 +167,13 @@ def coupon_years(kept):
             coupon = coupon_value(row["coupon"])
             if coupon is None:
                 continue
-            if coupon > 15:
-                excluded_over_15 += 1
-                continue
             rows.append((coupon, row["amount"]))
-            priced = row["priced"]
-            maturity = row["maturity"]
-            if priced is not None and shorter_than(priced, maturity, 5):
-                shorter_than_5y.append((coupon, row["amount"]))
-            if priced is not None and longer_than(priced, maturity, 10):
-                longer_than_10y.append((coupon, row["amount"]))
-
         issued = sum(amount for _, amount in rows)
         paying = [(coupon, amount) for coupon, amount in rows if coupon > 0]
         paying_issued = sum(amount for _, amount in paying)
         band_issued = {band: 0.0 for band in bands}
         for coupon, amount in rows:
             band_issued[coupon_band(coupon)] += amount
-
-        def averages(sample):
-            amount = sum(issue_amount for _, issue_amount in sample)
-            return {
-                "average": round(sum(coupon for coupon, _ in sample) / len(sample), 4) if sample else None,
-                "observations": len(sample),
-                "weighted": round(sum(coupon * issue_amount for coupon, issue_amount in sample) / amount, 4) if amount else None,
-                "weightedObservations": len(sample) if amount else 0,
-            }
-
-        short_stats = averages(shorter_than_5y)
-        long_stats = averages(longer_than_10y)
-        gap_bps = round((long_stats["average"] - short_stats["average"]) * 100, 1) if short_stats["average"] is not None and long_stats["average"] is not None else None
         result.append(
             {
                 "year": year,
@@ -223,12 +182,6 @@ def coupon_years(kept):
                 "weighted": round(sum(coupon * amount for coupon, amount in rows) / issued, 4) if issued else 0,
                 "weightedExZero": round(sum(coupon * amount for coupon, amount in paying) / paying_issued, 4) if paying_issued else 0,
                 "bands": {band: round(amount) for band, amount in band_issued.items()},
-                "excludedOver15": excluded_over_15,
-                "averageByTenor": {
-                    "shorterThan5Y": short_stats,
-                    "longerThan10Y": long_stats,
-                    "gapBps": gap_bps,
-                },
             }
         )
     return result
@@ -255,48 +208,14 @@ def top_issuers(kept, limit=12):
     ]
 
 
-def issuers_by_year(kept):
-    years = defaultdict(dict)
-    for row in kept:
-        year = row["priced"].year if row["priced"] else row["fileYear"]
-        name = row["issuer"] or "Unknown issuer"
-        tenor = tenor_key(row["priced"], row["maturity"]) if row["priced"] else "nodate"
-        issuer = years[year].setdefault(name, {"issues": 0, "issued": 0.0, "tenors": defaultdict(lambda: {"count": 0, "issued": 0.0})})
-        issuer["issues"] += 1
-        issuer["issued"] += row["amount"]
-        issuer["tenors"][tenor]["count"] += 1
-        issuer["tenors"][tenor]["issued"] += row["amount"]
-
-    result = {}
-    for year in range(2022, 2027):
-        ranked = sorted(years[year].items(), key=lambda item: (-item[1]["issued"], item[0].casefold()))
-        result[str(year)] = [
-            {
-                "name": name,
-                "issues": issuer["issues"],
-                "issued": round(issuer["issued"]),
-                "tenors": {
-                    key: {
-                        "count": issuer["tenors"][key]["count"],
-                        "issued": round(issuer["tenors"][key]["issued"]),
-                    }
-                    for key in (*TENOR_KEYS, "nodate")
-                },
-            }
-            for name, issuer in ranked
-        ]
-    return result
-
-
 snapshot = {
     "asOf": datetime.now().astimezone().isoformat(timespec="seconds"),
-    "source": "Bloomberg CNH Dim Sum new-issue files supplied for 2022-2026; source currency code CNY",
-    "unit": "CNH",
+    "source": "Bloomberg CNY new-issue files supplied for 2022-2026",
+    "unit": "CNY",
     "years": years,
     "months": months,
     "coupons": coupon_years(kept),
     "issuers": top_issuers(kept),
-    "issuersByYear": issuers_by_year(kept),
 }
 
 OUT.write_text(json.dumps(snapshot), encoding="utf-8")
