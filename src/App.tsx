@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { TENORS, billion, loadCnhBook, millionToBillion, type CnhBook, type YearBucket } from './cnh.ts'
+import { IssueHistory, loadIssueHistory, type IssueBook } from './issueHistory.tsx'
 
 const CMU_SOURCE = 'https://www.cmuomniclear.com/en/securities-search'
 const HKMA_SOURCE = 'https://www.hkma.gov.hk/eng/data-publications-and-research/data-and-statistics/monthly-statistical-bulletin/'
@@ -62,16 +63,21 @@ export default function App() {
   const [omo, setOmo] = useState<OmoBook | null>(null)
   const [omoError, setOmoError] = useState<string | null>(null)
   const [omoTenor, setOmoTenor] = useState<OmoTenor>('total')
+  const [issues, setIssues] = useState<IssueBook | null>(null)
+  const [issueError, setIssueError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     setOmoError(null)
-    const [bookResult, omoResult] = await Promise.allSettled([loadCnhBook(), loadOmo()])
+    setIssueError(null)
+    const [bookResult, omoResult, issueResult] = await Promise.allSettled([loadCnhBook(), loadOmo(), loadIssueHistory()])
     if (bookResult.status === 'fulfilled') setBook(bookResult.value)
     else setError(bookResult.reason instanceof Error ? bookResult.reason.message : 'The CMU feed did not load.')
     if (omoResult.status === 'fulfilled') setOmo(omoResult.value)
     else setOmoError(omoResult.reason instanceof Error ? omoResult.reason.message : 'The PBOC file did not load.')
+    if (issueResult.status === 'fulfilled') setIssues(issueResult.value)
+    else setIssueError(issueResult.reason instanceof Error ? issueResult.reason.message : 'The issuance file did not load.')
     setLoading(false)
   }, [])
 
@@ -203,6 +209,8 @@ export default function App() {
           </p>
         )}
       </section>
+
+      <IssueHistory book={issues} error={issueError} />
 
       <section className="split">
         <div className="panel">

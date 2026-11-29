@@ -205,6 +205,12 @@ button:disabled { opacity: 0.55; cursor: progress; }
   text-transform: none;
 }
 
+.issue-scroll { overflow-x: auto; }
+.issue-scroll tr { cursor: pointer; }
+.issue-scroll tr.is-selected th,
+.issue-scroll tr.is-selected td { background: rgba(198, 161, 90, 0.14); }
+.panel .panel-head ~ .panel-head { margin-top: 22px; }
+
 .omo-bar { fill: var(--brass); }
 .selected { fill: transparent; stroke: var(--ink); stroke-width: 1; }
 
