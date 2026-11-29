@@ -9,7 +9,7 @@ import openpyxl
 
 SOURCE = Path(r"C:\Users\ycgar\Desktop\GL\cursor_data")
 OUT = Path(__file__).resolve().parents[1] / "public" / "cnh-issuance.json"
-TENOR_KEYS = ("y1", "y3", "y5", "y7", "y10", "y10p", "perp")
+TENOR_KEYS = ("y1", "y3", "y5", "y7", "y10", "y15", "y15p", "perp")
 
 
 def parse_date(value):
@@ -43,7 +43,9 @@ def tenor_key(priced, maturity):
         return "y7"
     if years <= 10:
         return "y10"
-    return "y10p"
+    if years <= 15:
+        return "y15"
+    return "y15p"
 
 
 def empty_tenors():

@@ -12,7 +12,8 @@ export const ISSUE_TENORS = [
   { key: 'y5', label: 'Over 3y to 5y', color: '#e4d2a4' },
   { key: 'y7', label: 'Over 5y to 7y', color: '#7dba6a' },
   { key: 'y10', label: 'Over 7y to 10y', color: '#6a9eae' },
-  { key: 'y10p', label: 'Over 10 years', color: '#e07a62' },
+  { key: 'y15', label: '10y to 15y', color: '#d08a55' },
+  { key: 'y15p', label: 'Over 15y', color: '#e07a62' },
   { key: 'perp', label: 'Perpetual', color: '#c4b6a0' },
   { key: 'nodate', label: 'Dates not returned', color: '#5e6554' },
 ] as const
