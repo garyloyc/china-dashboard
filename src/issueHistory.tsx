@@ -32,6 +32,9 @@ function datedIssued(year: IssueYear) {
 export function IssueHistory({ book, error }: { book: IssueBook | null; error: string | null }) {
   const [selected, setSelected] = useState<number | null>(null)
   const active = book?.years.find((year) => year.year === selected) ?? null
+  const tenors = ISSUE_TENORS.filter(
+    (tenor) => tenor.key !== 'nodate' || book?.years.some((year) => (year.tenors.nodate?.issued ?? 0) > 0),
+  )
 
   return (
     <section className="panel">
@@ -44,15 +47,17 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
       </div>
       <p className="unit">
         Every new issue in the supplied files, whether or not it is still outstanding. Tenor is the maturity date minus
-        the pricing date. The CMU chart above only keeps bonds still lodged, so expired issues are absent there. Rows
-        where Bloomberg did not return a pricing date stay in the year total and are marked “Dates not returned”.
+        the pricing date. The CMU chart above only keeps bonds still lodged, so expired issues are absent there.
+        {book && book.years.some((year) => (year.tenors.nodate?.issued ?? 0) > 0)
+          ? ' Rows where Bloomberg did not return a pricing date stay in the year total and are marked “Dates not returned”.'
+          : ''}
       </p>
       {error && <p className="error">{error}</p>}
       {book ? (
         <>
-          <YearSizeChart years={book.years} selected={selected} onSelect={setSelected} />
+          <YearSizeChart years={book.years} tenors={tenors} selected={selected} onSelect={setSelected} />
           <ul className="legend">
-            {ISSUE_TENORS.map((tenor) => (
+            {tenors.map((tenor) => (
               <li key={tenor.key}>
                 <i style={{ background: tenor.color }} />
                 {tenor.label}
@@ -78,7 +83,7 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
                   <th>Year</th>
                   <th>Issues</th>
                   <th>Total</th>
-                  {ISSUE_TENORS.map((tenor) => (
+                  {tenors.map((tenor) => (
                     <th key={tenor.key}>{tenor.label}</th>
                   ))}
                 </tr>
@@ -89,7 +94,7 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
                     <th scope="row">{year.year}</th>
                     <td>{year.issues.toLocaleString('en-US')}</td>
                     <td>{billion(year.issued)}</td>
-                    {ISSUE_TENORS.map((tenor) => (
+                    {tenors.map((tenor) => (
                       <td key={tenor.key}>{billion(year.tenors[tenor.key]?.issued ?? 0)}</td>
                     ))}
                   </tr>
@@ -105,8 +110,10 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
           </div>
           <MonthChart months={book.months} selected={selected} />
           <p className="unit">
-            RMB billion. Monthly bars use the pricing date, so issues with no date returned are in the year total and
-            not in this trend.
+            RMB billion. Each bar is the issue size priced in that month, split by tenor.
+            {book.years.some((year) => (year.tenors.nodate?.issued ?? 0) > 0)
+              ? ' Issues with no date returned are in the year total and not in this trend.'
+              : ''}
           </p>
         </>
       ) : (
@@ -118,10 +125,12 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
 
 function YearSizeChart({
   years,
+  tenors,
   selected,
   onSelect,
 }: {
   years: IssueYear[]
+  tenors: readonly { key: string; label: string; color: string }[]
   selected: number | null
   onSelect: (year: number) => void
 }) {
@@ -153,7 +162,7 @@ function YearSizeChart({
         return (
           <g key={year.year} className="bar-hit" onClick={() => onSelect(year.year)}>
             <rect x={x} y={pad.top} width={barW} height={innerH} fill="transparent" />
-            {ISSUE_TENORS.map((tenor) => {
+            {tenors.map((tenor) => {
               const value = year.tenors[tenor.key]?.issued ?? 0
               const h = (value / max) * innerH
               cursor -= h
