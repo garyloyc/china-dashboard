@@ -71,13 +71,18 @@ export default function App() {
     setError(null)
     setOmoError(null)
     setIssueError(null)
-    const [bookResult, omoResult, issueResult] = await Promise.allSettled([loadCnhBook(), loadOmo(), loadIssueHistory()])
-    if (bookResult.status === 'fulfilled') setBook(bookResult.value)
-    else setError(bookResult.reason instanceof Error ? bookResult.reason.message : 'The CMU feed did not load.')
-    if (omoResult.status === 'fulfilled') setOmo(omoResult.value)
-    else setOmoError(omoResult.reason instanceof Error ? omoResult.reason.message : 'The PBOC file did not load.')
-    if (issueResult.status === 'fulfilled') setIssues(issueResult.value)
-    else setIssueError(issueResult.reason instanceof Error ? issueResult.reason.message : 'The issuance file did not load.')
+    const tasks = [
+      loadCnhBook()
+        .then(setBook)
+        .catch((reason) => setError(reason instanceof Error ? reason.message : 'The CMU feed did not load.')),
+      loadOmo()
+        .then(setOmo)
+        .catch((reason) => setOmoError(reason instanceof Error ? reason.message : 'The PBOC file did not load.')),
+      loadIssueHistory()
+        .then(setIssues)
+        .catch((reason) => setIssueError(reason instanceof Error ? reason.message : 'The issuance file did not load.')),
+    ]
+    await Promise.all(tasks)
     setLoading(false)
   }, [])
 
@@ -110,11 +115,11 @@ export default function App() {
             <p>Used for the year chart, tenor table, CMU totals, and outstanding stock by remaining tenor</p>
             <span className={CMU_IS_SAVED ? 'badge saved' : 'badge live'}>{CMU_IS_SAVED ? 'Saved copy' : 'Live link'}</span>
           </div>
-          <h2>CMU OmniClear, CNY</h2>
+          <h2>CMU OmniClear · CNH Dim Sum</h2>
           <p>
-            Public and private sector securities still lodged with CMU, currency code CNY. Each record has an issue date,
-            a maturity date, an issue size, and an amount still outstanding. The file has no private-placement field, so
-            the charts use the full CNY book. Matured issues drop out.
+            CMU's public and private sector securities API labels issue currency CNY. These are offshore CNH Dim Sum issues,
+            not onshore CNY bonds. Each record has an issue date, maturity date, original size, and current outstanding amount.
+            Matured issues drop out. The source does not provide a private-placement field, so the full public/private-sector book is shown.
           </p>
           <p className="update">
             {CMU_IS_SAVED
@@ -131,7 +136,7 @@ export default function App() {
           <h2>HKMA table 5.7.3</h2>
           <p>
             Monthly Statistical Bulletin, outstanding amount of renminbi CMU issues by remaining tenor. Figures are RMB million
-            in the source file and shown here in RMB billion.
+            in the source file and shown here as CNH billions for this offshore Dim Sum view.
           </p>
           <p className="update">
             Linked directly to HKMA. Every visit, including Reload, requests the current file. A new month shows up when HKMA
@@ -166,17 +171,17 @@ export default function App() {
       <section className="stats">
         <article>
           <p>Outstanding on CMU</p>
-          <strong>{book ? `RMB ${billion(book.outstanding)} bn` : '…'}</strong>
-          <span>{book ? `${book.issueCount.toLocaleString('en-US')} CNY issues still lodged` : 'CMU securities search'}</span>
+          <strong>{book ? `CNH ${billion(book.outstanding)} bn` : '…'}</strong>
+          <span>{book ? `${book.issueCount.toLocaleString('en-US')} CNH Dim Sum issues still lodged` : 'CMU securities search'}</span>
         </article>
         <article>
           <p>Issued amount still lodged</p>
-          <strong>{book ? `RMB ${billion(book.issued)} bn` : '…'}</strong>
+          <strong>{book ? `CNH ${billion(book.issued)} bn` : '…'}</strong>
           <span>Original issue size of that same book</span>
         </article>
         <article>
           <p>HKMA outstanding</p>
-          <strong>{latestHkma ? `RMB ${millionToBillion(latestHkma.total)} bn` : '…'}</strong>
+          <strong>{latestHkma ? `CNH ${millionToBillion(latestHkma.total)} bn` : '…'}</strong>
           <span>{latestHkma ? `Renminbi CMU issues, ${latestHkma.month}` : 'Monthly Statistical Bulletin'}</span>
         </article>
       </section>
@@ -187,12 +192,12 @@ export default function App() {
             <p>Bonds still outstanding · matured issues excluded</p>
             <h2>Outstanding amount, by issue year</h2>
           </div>
-          <p className="unit">{CMU_IS_SAVED ? 'CMU saved copy' : 'CMU live link'} · RMB billion</p>
+          <p className="unit">{CMU_IS_SAVED ? 'CMU saved copy' : 'CMU live link'} · CNH billion</p>
         </div>
         {book ? (
           <YearChart years={book.years} selected={activeYear?.year ?? null} onSelect={setSelectedYear} />
         ) : (
-          <p className="pending">Waiting for CMU.</p>
+          <p className="pending">Loading CMU outstanding data…</p>
         )}
         <ul className="legend">
           {TENORS.map((tenor) => (
@@ -205,7 +210,7 @@ export default function App() {
         <p className="unit">Matured issues are excluded. Each bar is the amount still outstanding from that issue year.</p>
         {activeYear && (
           <p className="year-readout">
-            {activeYear.year}: {activeYear.count.toLocaleString('en-US')} issues still outstanding, RMB{' '}
+            {activeYear.year}: {activeYear.count.toLocaleString('en-US')} issues still outstanding, CNH{' '}
             {billion(activeYear.outstanding)} bn.
           </p>
         )}
@@ -245,7 +250,7 @@ export default function App() {
             </tbody>
           </table>
           <p className="unit">
-            {CMU_IS_SAVED ? 'Same saved CMU copy.' : 'Same live CMU file.'} RMB billion. Tenor is maturity date minus issue date.
+            {CMU_IS_SAVED ? 'Same saved CMU copy.' : 'Same live CMU file.'} CNH billion. Tenor is maturity date minus issue date.
           </p>
         </div>
 
@@ -278,7 +283,7 @@ export default function App() {
             </tbody>
           </table>
           <p className="unit">
-            {CMU_IS_SAVED ? 'Saved CMU copy.' : 'Live CMU file.'} RMB billion. Remaining tenor is maturity date minus the
+            {CMU_IS_SAVED ? 'Saved CMU copy.' : 'Live CMU file.'} CNH billion. Remaining tenor is maturity date minus the
             copy date. HKMA publishes over 7 years as one series, so 7–10, 10–15, and over 15 are calculated from CMU.
           </p>
           {history.length > 0 && <OutstandingHistory points={history} />}
@@ -308,7 +313,7 @@ export default function App() {
           </div>
         </div>
         {omoError && <p className="error">{omoError}</p>}
-        {omo ? <InjectionChart days={omo.days} tenor={omoTenor} /> : <p className="pending">Waiting for the PBOC copy.</p>}
+        {omo ? <InjectionChart days={omo.days} tenor={omoTenor} /> : <p className="pending">Loading the PBOC operation file…</p>}
         <p className="unit">
           亿元. Gross reverse-repo injection from the saved PBOC announcements. Total is overnight plus 7-day plus
           14-day. Not net of maturities.
@@ -405,7 +410,7 @@ function YearChart({
   const ticks = [0, 0.5, 1].map((share) => max * share)
 
   return (
-    <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Outstanding CNY amount by issue year, matured issues excluded">
+    <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Outstanding CNH amount by issue year, matured issues excluded">
       {ticks.map((tick) => {
         const y = pad.top + innerH - (tick / max) * innerH
         return (

@@ -1,9 +1,15 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { billion } from './cnh.ts'
 
 export type IssueSlice = { count: number; issued: number }
 export type IssueYear = { year: number; issues: number; issued: number; tenors: Record<string, IssueSlice> }
 export type IssueMonth = { month: string; issued: number; tenors: Record<string, IssueSlice> }
+export type CouponAverage = {
+  average: number | null
+  observations: number
+  weighted: number | null
+  weightedObservations: number
+}
 export type CouponYear = {
   year: number
   min: number
@@ -11,24 +17,38 @@ export type CouponYear = {
   weighted: number
   weightedExZero: number
   bands: Record<string, number>
+  excludedOver15: number
+  averageByTenor: {
+    shorterThan5Y: CouponAverage
+    longerThan10Y: CouponAverage
+    gapBps: number | null
+  }
 }
 export type IssuerTotal = { name: string; issues: number; issued: number; years: Record<string, number> }
+export type IssuerYearTotal = {
+  name: string
+  issues: number
+  issued: number
+  tenors: Record<string, IssueSlice>
+}
 export type IssueBook = {
   asOf: string
+  unit: string
   years: IssueYear[]
   months: IssueMonth[]
   coupons: CouponYear[]
   issuers: IssuerTotal[]
+  issuersByYear: Record<string, IssuerYearTotal[]>
 }
 
 export const ISSUE_TENORS = [
-  { key: 'y1', label: '1 year or below', color: '#8d907f' },
-  { key: 'y3', label: 'Over 1y to 3y', color: '#c6a15a' },
-  { key: 'y5', label: 'Over 3y to 5y', color: '#e4d2a4' },
-  { key: 'y7', label: 'Over 5y to 7y', color: '#7dba6a' },
-  { key: 'y10', label: 'Over 7y to 10y', color: '#6a9eae' },
-  { key: 'y15', label: '10y to 15y', color: '#d08a55' },
-  { key: 'y15p', label: 'Over 15y', color: '#e07a62' },
+  { key: 'y1', label: '≤1Y', color: '#8d907f' },
+  { key: 'y3', label: '>1–3Y (incl. 3Y)', color: '#c6a15a' },
+  { key: 'y5', label: '>3–5Y (incl. 5Y)', color: '#e4d2a4' },
+  { key: 'y7', label: '>5–7Y (incl. 7Y)', color: '#7dba6a' },
+  { key: 'y10', label: '>7–10Y (incl. 10Y)', color: '#6a9eae' },
+  { key: 'y15', label: '>10–15Y (incl. 15Y)', color: '#d08a55' },
+  { key: 'y15p', label: '>15Y', color: '#e07a62' },
   { key: 'perp', label: 'Perpetual', color: '#c4b6a0' },
   { key: 'nodate', label: 'Dates not returned', color: '#5e6554' },
 ] as const
@@ -60,10 +80,24 @@ function datedIssued(year: IssueYear) {
 
 export function IssueHistory({ book, error }: { book: IssueBook | null; error: string | null }) {
   const [selected, setSelected] = useState<number | null>(null)
-  const active = book?.years.find((year) => year.year === selected) ?? null
+  const [issuerSearch, setIssuerSearch] = useState('')
+  const [issuerSort, setIssuerSort] = useState<'desc' | 'asc'>('desc')
+  const [issuerPage, setIssuerPage] = useState(1)
+  const displayedYear = selected ?? book?.years.at(-1)?.year ?? null
+  const active = book?.years.find((year) => year.year === displayedYear) ?? null
   const tenors = ISSUE_TENORS.filter(
     (tenor) => tenor.key !== 'nodate' || book?.years.some((year) => (year.tenors.nodate?.issued ?? 0) > 0),
   )
+  const issuerRows = useMemo(() => {
+    if (!book || displayedYear === null) return []
+    const query = issuerSearch.trim().toLowerCase()
+    return [...(book.issuersByYear[String(displayedYear)] ?? [])]
+      .filter((issuer) => issuer.name.toLowerCase().includes(query))
+      .sort((a, b) => issuerSort === 'desc' ? b.issued - a.issued : a.issued - b.issued)
+  }, [book, displayedYear, issuerSearch, issuerSort])
+  const issuerPageSize = 20
+  const issuerPageCount = Math.max(1, Math.ceil(issuerRows.length / issuerPageSize))
+  const visibleIssuerRows = issuerRows.slice((Math.min(issuerPage, issuerPageCount) - 1) * issuerPageSize, Math.min(issuerPage, issuerPageCount) * issuerPageSize)
 
   return (
     <>
@@ -73,7 +107,7 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
           <p>2022–2026, including matured bonds</p>
           <h2>CNH new issues</h2>
         </div>
-        <p className="unit">Bloomberg CNY files · issue size, RMB billion</p>
+        <p className="unit">Bloomberg CNY-coded Dim Sum files · CNH billion</p>
       </div>
       <p className="unit">
         Every new issue in the supplied files, whether or not it is still outstanding. Tenor is the maturity date minus
@@ -85,7 +119,7 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
       {error && <p className="error">{error}</p>}
       {book ? (
         <>
-          <YearSizeChart years={book.years} tenors={tenors} selected={selected} onSelect={setSelected} />
+          <YearSizeChart years={book.years} tenors={tenors} selected={displayedYear} onSelect={setSelected} />
           <ul className="legend">
             {tenors.map((tenor) => (
               <li key={tenor.key}>
@@ -96,16 +130,33 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
           </ul>
           <p className="year-readout">
             {active
-              ? `${active.year}: ${active.issues.toLocaleString('en-US')} issues, RMB ${billion(active.issued)} bn issued.`
+              ? `${active.year}: ${active.issues.toLocaleString('en-US')} issues, CNH ${billion(active.issued)} bn issued.`
               : 'Select a year to read its total. The bars compare issue size.'}
           </p>
+          {active && (
+            <div className="issuer-controls">
+              <label>
+                Year detail
+                <select value={active.year} onChange={(event) => { setSelected(Number(event.target.value)); setIssuerPage(1) }}>
+                  {book.years.map((year) => <option key={year.year} value={year.year}>{year.year}</option>)}
+                </select>
+              </label>
+              <label>
+                Find issuer
+                <input value={issuerSearch} onChange={(event) => { setIssuerSearch(event.target.value); setIssuerPage(1) }} placeholder="Issuer name" />
+              </label>
+              <button type="button" onClick={() => { setIssuerSort((current) => current === 'desc' ? 'asc' : 'desc'); setIssuerPage(1) }}>
+                {issuerSort === 'desc' ? 'Highest first' : 'Lowest first'}
+              </button>
+            </div>
+          )}
           <div className="panel-head">
             <div>
               <p>Share of issue size, where dates were returned</p>
               <h2>Tenor mix</h2>
             </div>
           </div>
-          <ShareChart years={book.years} selected={selected} onSelect={setSelected} />
+          <ShareChart years={book.years} selected={displayedYear} onSelect={setSelected} />
           <div className="issue-scroll">
             <table>
               <thead>
@@ -120,7 +171,7 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
               </thead>
               <tbody>
                 {book.years.map((year) => (
-                  <tr key={year.year} className={selected === year.year ? 'is-selected' : undefined} onClick={() => setSelected(year.year)}>
+                  <tr key={year.year} className={displayedYear === year.year ? 'is-selected' : undefined} onClick={() => setSelected(year.year)}>
                     <th scope="row">{year.year}</th>
                     <td>{year.issues.toLocaleString('en-US')}</td>
                     <td>{billion(year.issued)}</td>
@@ -132,22 +183,75 @@ export function IssueHistory({ book, error }: { book: IssueBook | null; error: s
               </tbody>
             </table>
           </div>
+          <div className="panel-head issuer-profile-head">
+            <div>
+              <p>Selected issue year · {active?.year ?? displayedYear}</p>
+              <h2>Issuer ranking and tenor profile</h2>
+            </div>
+            <p className="unit">Amounts in CNH billion · highest total first</p>
+          </div>
+          <p className="unit">
+            Each issuer row shows issue size in every tenor bucket. Lead tenor is the largest dated bucket, including perpetuals.
+            The source currency code is CNY; these are offshore CNH Dim Sum issues.
+          </p>
+          {issuerRows.length > 0 ? (
+            <div className="issue-scroll">
+              <table className="issuer-tenor-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Issuer</th>
+                    <th>Issues</th>
+                    <th>Lead tenor</th>
+                    <th>Total CNH bn</th>
+                    {tenors.map((tenor) => <th key={tenor.key}>{tenor.label}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleIssuerRows.map((issuer, index) => (
+                    <tr key={issuer.name}>
+                      <td>{(Math.min(issuerPage, issuerPageCount) - 1) * issuerPageSize + index + 1}</td>
+                      <th scope="row">{issuer.name}</th>
+                      <td>{issuer.issues.toLocaleString('en-US')}</td>
+                      <td>{leadingIssueTenor(issuer)}</td>
+                      <td>{billion(issuer.issued)}</td>
+                      {tenors.map((tenor) => (
+                        <td key={tenor.key}>{billion(issuer.tenors[tenor.key]?.issued ?? 0)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="pending">No issuer names match this search.</p>
+          )}
+          <div className="issuer-pagination">
+            <p className="unit">
+              Showing {issuerRows.length ? (Math.min(issuerPage, issuerPageCount) - 1) * issuerPageSize + 1 : 0}–{Math.min(issuerPage, issuerPageCount) * issuerPageSize < issuerRows.length ? Math.min(issuerPage, issuerPageCount) * issuerPageSize : issuerRows.length} of {issuerRows.length.toLocaleString('en-US')} issuers
+            </p>
+            <div>
+              <button type="button" disabled={issuerPage <= 1} onClick={() => setIssuerPage((page) => Math.max(1, page - 1))}>Previous</button>
+              <span>Page {Math.min(issuerPage, issuerPageCount)} of {issuerPageCount}</span>
+              <button type="button" disabled={issuerPage >= issuerPageCount} onClick={() => setIssuerPage((page) => Math.min(issuerPageCount, page + 1))}>Next</button>
+            </div>
+          </div>
           <div className="panel-head">
             <div>
               <p>Pricing month, issues with a date</p>
               <h2>Issuance trend</h2>
             </div>
           </div>
-          <MonthChart months={book.months} selected={selected} />
+          <MonthChart months={book.months} selected={displayedYear} />
           <p className="unit">
-            RMB billion. Each bar is the issue size priced in that month, split by tenor.
+            CNH billion. Each bar is the issue size priced in that month, split by tenor.
             {book.years.some((year) => (year.tenors.nodate?.issued ?? 0) > 0)
               ? ' Issues with no date returned are in the year total and not in this trend.'
               : ''}
           </p>
         </>
       ) : (
-        <p className="pending">Waiting for the issuance files.</p>
+        <p className="pending">Loading historical issue data…</p>
       )}
     </section>
     {book?.coupons && book.issuers && <CouponAndIssuers coupons={book.coupons} issuers={book.issuers} />}
@@ -311,11 +415,16 @@ function MonthChart({ months, selected }: { months: IssueMonth[]; selected: numb
   )
 }
 
+function leadingIssueTenor(issuer: IssuerYearTotal) {
+  const datedTenors = ISSUE_TENORS.filter((tenor) => tenor.key !== 'nodate')
+  const leading = datedTenors.reduce((best, tenor) =>
+    (issuer.tenors[tenor.key]?.issued ?? 0) > (issuer.tenors[best.key]?.issued ?? 0) ? tenor : best,
+  datedTenors[0])
+  const datedAmount = datedTenors.reduce((sum, tenor) => sum + (issuer.tenors[tenor.key]?.issued ?? 0), 0)
+  return datedAmount > 0 ? leading.label : ISSUE_TENORS.find((tenor) => tenor.key === 'nodate')?.label ?? '—'
+}
+
 function CouponAndIssuers({ coupons, issuers }: { coupons: CouponYear[]; issuers: IssuerTotal[] }) {
-  const low = Math.min(...coupons.map((year) => year.weightedExZero))
-  const high = Math.max(...coupons.map((year) => year.weightedExZero))
-  const lowYear = coupons.find((year) => year.weightedExZero === low)
-  const highYear = coupons.find((year) => year.weightedExZero === high)
   const widest = coupons.reduce((best, year) => (year.max > best.max ? year : best), coupons[0])
   const largest = issuers[0]
   const floor = Math.min(...coupons.map((year) => year.min))
@@ -327,13 +436,11 @@ function CouponAndIssuers({ coupons, issuers }: { coupons: CouponYear[]; issuers
           <p>Same 2022–2026 new issues</p>
           <h2>Coupon and largest issuers</h2>
         </div>
-        <p className="unit">Amount-weighted · RMB billion</p>
+        <p className="unit">Issue size in CNH billion</p>
       </div>
       <p className="unit">
-        On bonds that pay a coupon, the amount-weighted coupon was {couponPct(highYear?.weightedExZero ?? high)} in{' '}
-        {highYear?.year} and {couponPct(lowYear?.weightedExZero ?? low)} in {lowYear?.year}. Zero-coupon issues are kept
-        in their own band, so they do not pull that average down. Printed coupons run from {couponPct(floor)} to{' '}
-        {couponPct(widest.max)}. Almost all of the size is at 6% or below.
+        Coupon statistics exclude values above 15%; exactly 15% remains included. The cutoff applies only to coupon statistics, not issue-size totals, tenor totals, or issuer rankings. Zero-coupon issues remain included.
+        After this filter, printed coupons range from {couponPct(floor)} to {couponPct(widest.max)}.
       </p>
       <CouponChart coupons={coupons} />
       <ul className="legend">
@@ -353,6 +460,7 @@ function CouponAndIssuers({ coupons, issuers }: { coupons: CouponYear[]; issuers
               <th>Weighted, all</th>
               <th>Lowest</th>
               <th>Highest</th>
+              <th>Coupons excluded &gt;15%</th>
             </tr>
           </thead>
           <tbody>
@@ -363,19 +471,67 @@ function CouponAndIssuers({ coupons, issuers }: { coupons: CouponYear[]; issuers
                 <td>{couponPct(year.weighted)}</td>
                 <td>{couponPct(year.min)}</td>
                 <td>{couponPct(year.max)}</td>
+                <td>{year.excludedOver15.toLocaleString('en-US')}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <section className="coupon-average-section" aria-label="Average coupon by tenor and year">
+        <div className="panel-head">
+          <div>
+            <p>Simple coupon averages · zero-coupon bonds included</p>
+            <h2>Average coupon by tenor</h2>
+          </div>
+          <p className="unit">&lt;5Y vs &gt;10Y · mean coupon and long-short gap</p>
+        </div>
+        <p className="unit">
+          Short-tenor bonds are strictly under 5 years; long-tenor bonds are strictly over 10 years. Bonds with tenor exactly 5 or 10 years are excluded from these two averages. The gap is the &gt;10Y average minus the &lt;5Y average, in basis points.
+        </p>
+        <CouponAverageChart coupons={coupons} />
+        <ul className="legend coupon-average-legend">
+          <li><i className="coupon-short-swatch" />Shorter than 5Y</li>
+          <li><i className="coupon-long-swatch" />Longer than 10Y</li>
+        </ul>
+        <div className="issue-scroll">
+          <table className="coupon-average-table">
+            <thead>
+              <tr>
+                <th>Year</th>
+                <th>Avg &lt;5Y</th>
+                <th>Avg &gt;10Y</th>
+                <th>Long − short</th>
+                <th>Count &lt;5Y</th>
+                <th>Count &gt;10Y</th>
+                <th>Weighted &lt;5Y</th>
+                <th>Weighted &gt;10Y</th>
+              </tr>
+            </thead>
+            <tbody>
+              {coupons.map((year) => (
+                <tr key={year.year}>
+                  <th scope="row">{year.year}</th>
+                  <td>{year.averageByTenor.shorterThan5Y.average === null ? '—' : couponPct(year.averageByTenor.shorterThan5Y.average)}</td>
+                  <td>{year.averageByTenor.longerThan10Y.average === null ? '—' : couponPct(year.averageByTenor.longerThan10Y.average)}</td>
+                  <td>{year.averageByTenor.gapBps === null ? '—' : `${year.averageByTenor.gapBps > 0 ? '+' : ''}${year.averageByTenor.gapBps.toFixed(1)} bp`}</td>
+                  <td>{year.averageByTenor.shorterThan5Y.observations.toLocaleString('en-US')}</td>
+                  <td>{year.averageByTenor.longerThan10Y.observations.toLocaleString('en-US')}</td>
+                  <td>{year.averageByTenor.shorterThan5Y.weighted === null ? '—' : couponPct(year.averageByTenor.shorterThan5Y.weighted)}</td>
+                  <td>{year.averageByTenor.longerThan10Y.weighted === null ? '—' : couponPct(year.averageByTenor.longerThan10Y.weighted)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
       <div className="panel-head">
         <div>
           <p>Ranked by total issue size</p>
-          <h2>Largest issuers</h2>
+          <h2>Largest issuers across all years</h2>
         </div>
       </div>
       <p className="unit">
-        {largest?.name} accounts for RMB {billion(largest?.issued ?? 0)} bn across {largest?.issues.toLocaleString('en-US')}{' '}
+        {largest?.name} accounts for CNH {billion(largest?.issued ?? 0)} bn across {largest?.issues.toLocaleString('en-US')}{' '}
         issues. The list uses the issuer name on the Bloomberg file, so a bank’s branches are separate rows.
       </p>
       <div className="issue-scroll">
@@ -408,6 +564,58 @@ function CouponAndIssuers({ coupons, issuers }: { coupons: CouponYear[]; issuers
         </table>
       </div>
     </section>
+  )
+}
+
+function CouponAverageChart({ coupons }: { coupons: CouponYear[] }) {
+  const width = 920
+  const height = 250
+  const pad = { top: 20, right: 18, bottom: 32, left: 64 }
+  const innerW = width - pad.left - pad.right
+  const innerH = height - pad.top - pad.bottom
+  const averages = coupons.flatMap((year) => [year.averageByTenor.shorterThan5Y.average, year.averageByTenor.longerThan10Y.average])
+    .filter((value): value is number => value !== null)
+  const max = Math.max(0.5, Math.ceil(Math.max(...averages, 0.5) * 2) / 2)
+  const x = (index: number) => coupons.length <= 1 ? pad.left + innerW / 2 : pad.left + (index / (coupons.length - 1)) * innerW
+  const y = (value: number) => pad.top + innerH - (value / max) * innerH
+  const series = [
+    { key: 'shorterThan5Y', className: 'coupon-average-short', label: 'Shorter than 5Y' },
+    { key: 'longerThan10Y', className: 'coupon-average-long', label: 'Longer than 10Y' },
+  ] as const
+
+  return (
+    <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Simple average coupon for issues shorter than 5 years and longer than 10 years by year">
+      {[0, 0.5, 1].map((share) => {
+        const value = max * share
+        const yy = y(value)
+        return (
+          <g key={share}>
+            <line x1={pad.left} x2={width - pad.right} y1={yy} y2={yy} className="grid" />
+            <text x={pad.left - 8} y={yy + 4} className="tick" textAnchor="end">{value.toFixed(1)}%</text>
+          </g>
+        )
+      })}
+      {series.map((item) => {
+        const points = coupons.map((year, index) => {
+          const value = year.averageByTenor[item.key].average
+          return value === null ? null : { x: x(index), y: y(value), value, year: year.year }
+        }).filter((point): point is { x: number; y: number; value: number; year: number } => point !== null)
+        const path = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ')
+        return (
+          <g key={item.key} className={item.className}>
+            <path d={path} />
+            {points.map((point) => (
+              <circle key={point.year} cx={point.x} cy={point.y} r="4">
+                <title>{`${point.year}: ${couponPct(point.value)}`}</title>
+              </circle>
+            ))}
+          </g>
+        )
+      })}
+      {coupons.map((year, index) => (
+        <text key={year.year} x={x(index)} y={height - 8} className="tick year-label">{year.year}</text>
+      ))}
+    </svg>
   )
 }
 
